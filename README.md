@@ -80,10 +80,10 @@ Posting `{"content":"/clear"}` is equivalent to POSTing to the clear endpoint. P
 Ruff annotations are visible in Actions; pytest uploads a JUnit report. Pushes to `main` and `v*` tags run CI and publish after the checks pass; pull requests to `main` run checks but do not publish. A tag such as `v0.1.0` produces `0.1.0` and `sha-<short-commit>`. The main branch also updates `latest`. After the first publish, ensure the GHCR package is public. Replace `owner` below with the lowercase GitHub owner and update the placeholder in Compose and the Dockerfile when publishing the actual project.
 
 ```sh
-docker pull ghcr.io/hrusha782/arbiter-lite:0.1.0
-docker run --rm -p 127.0.0.1:8080:8000 ghcr.io/hrusha782/arbiter-lite:0.1.0
+docker pull ghcr.io/owner/arbiter-lite:0.1.0
+docker run --rm -p 127.0.0.1:8080:8000 ghcr.io/owner/arbiter-lite:0.1.0
 # Alternative: save the versioned image built by Compose and reload it elsewhere.
-docker save -o arbiter-lite-0.1.0.tar ghcr.io/hrusha782/arbiter-lite:0.1.0
+docker save -o arbiter-lite-0.1.0.tar ghcr.io/owner/arbiter-lite:0.1.0
 docker load -i arbiter-lite-0.1.0.tar
 ```
 

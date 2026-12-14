@@ -13,7 +13,7 @@ services:
       timeout: 3s
       retries: 10
   app:
-    image: ${APP_IMAGE:-ghcr.io/hrusha782/arbiter-lite}:${APP_VERSION:-0.1.0}
+    image: ${APP_IMAGE:-ghcr.io/owner/arbiter-lite}:${APP_VERSION:-0.1.0}
     pull_policy: build
     build:
       context: .
