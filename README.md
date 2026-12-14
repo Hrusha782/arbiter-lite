@@ -1,106 +1,210 @@
 # Arbiter Lite
 
-A small REST service for demonstrating **code change → CI → versioned image → run → metrics**. It reproduces Arbiter's request routing and chat-history commands, not its agent execution. The default router is deterministic; the optional HTTP backend speaks Laya's `/route` contract. The assistant is a stub: there are no LLM calls, private packages, model weights, or router logs in this repository.
+[![CI](https://github.com/Hrusha782/arbiter-lite/actions/workflows/ci.yml/badge.svg)](https://github.com/Hrusha782/arbiter-lite/actions/workflows/ci.yml)
+[![GHCR](https://img.shields.io/badge/ghcr.io-hrusha782%2Farbiter--lite-blue?logo=docker)](https://github.com/Hrusha782/arbiter-lite/pkgs/container/arbiter-lite)
 
-```text
-curl / k6 → FastAPI → rules (default) or Laya HTTP → rules fallback
-                   → SQLAlchemy → PostgreSQL (Compose) / SQLite (local, tests)
-                   → /metrics ← Prometheus ← Grafana
-GitHub push/PR → Ruff + pytest → GHCR image (pushes only)
+**Arbiter Lite** is a lightweight REST service that reproduces the core ideas of the Arbiter orchestrator: every request is routed to a mode (`quick`, `study`, `idea`, `research`, `planned`) by a pluggable router (the deterministic `RulesRouter` or an HTTP `LayaRouter` that falls back to rules when Laya is unavailable), and chat history is stored in a database with the `/clear` (messages are marked *superseded*, not deleted) and `/reply <id>` commands. The assistant is a deterministic stub: there are **no LLM calls, no private packages, no model weights and no secrets** in this repository. The project demonstrates the full path *code change → CI → versioned image → run → metrics → load test*.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    client["Client: curl / k6"] --> api["FastAPI app :8000"]
+    api --> router{"Router"}
+    router -->|default| rules["RulesRouter"]
+    router -->|ROUTER_BACKEND=laya| laya["LayaRouter (HTTP)"]
+    laya -.->|error / abstain / malformed| rules
+    api --> orm["SQLAlchemy 2.0"]
+    orm --> pg[("PostgreSQL (Compose) / SQLite (local, tests)")]
+    prom["Prometheus :9090"] -->|scrape /metrics every 5s| api
+    graf["Grafana :3000"] -->|PromQL| prom
 ```
 
-## Start with Compose
+Delivery pipeline: `git push / PR` → GitHub Actions (Ruff + pytest) → GHCR image (pushes to `main` and `v*` tags only).
 
-Install Docker Engine and Docker Compose v2 (`docker-compose` or `docker compose`). From the repository root, no environment file is required:
+## Features
+
+- Request routing: `RulesRouter` (keyword rules) and `LayaRouter` (HTTP backend with automatic fallback and a fallback counter).
+- Chat history with `/clear` (marks messages superseded) and `/reply <id> <text>` (quotes a message of the same chat, even a superseded one).
+- Health check that verifies the database (`503` when the DB is unavailable).
+- Prometheus metrics and a provisioned 6-panel Grafana dashboard.
+- Single-command startup with Docker Compose (app + PostgreSQL + Prometheus + Grafana).
+- CI with Ruff (static analysis) and pytest; versioned image published to GHCR.
+- k6 load-test scenario with thresholds.
+
+## Endpoints
+
+Set `B=http://127.0.0.1:8080`. Include `Content-Type: application/json` for JSON bodies.
+
+| Method | Path | Description | Example |
+| --- | --- | --- | --- |
+| GET | `/` | Service name and version | `curl -fsS "$B/"` |
+| GET | `/health` | DB status; `503` if the DB is unavailable | `curl -fsS "$B/health"` |
+| POST | `/route` | Routing decision: mode, probabilities, domains, backend | `curl -fsS "$B/route" -H 'Content-Type: application/json' -d '{"request":"Explain Python"}'` |
+| POST | `/chats` | Create a chat (`201`) | `curl -fsS "$B/chats" -H 'Content-Type: application/json' -d '{"title":"Demo"}'` |
+| GET | `/chats/{chat_id}` | Chat metadata (`404` if missing) | `curl -fsS "$B/chats/1"` |
+| POST | `/chats/{chat_id}/messages` | Send a message; returns the user/assistant pair. Handles `/clear` and `/reply <id> <text>` | `curl -fsS "$B/chats/1/messages" -H 'Content-Type: application/json' -d '{"content":"Explain Python"}'` |
+| GET | `/chats/{chat_id}/messages` | History; `?include_superseded=true` also returns cleared messages | `curl -fsS "$B/chats/1/messages?include_superseded=true"` |
+| POST | `/chats/{chat_id}/clear` | Mark all active messages superseded; returns their count | `curl -fsS -X POST "$B/chats/1/clear"` |
+| GET | `/messages/{message_id}` | A single message, even if superseded | `curl -fsS "$B/messages/1"` |
+| GET | `/metrics` | Prometheus metrics | `curl -fsS "$B/metrics"` |
+
+Interactive OpenAPI UI: <http://127.0.0.1:8080/docs>. Posting `{"content":"/reply 1 continue"}` after a clear injects the selected same-chat message into the next response; IDs from other chats are rejected with `400`.
+
+## Quick start (Docker Compose)
+
+Requirements: Docker Engine and Docker Compose v2. No environment file is needed.
 
 ```sh
-docker-compose up
-# Or run in the background with the v2 plugin:
-docker compose up -d --build
-./scripts/smoke.sh
+git clone https://github.com/Hrusha782/arbiter-lite.git
+cd arbiter-lite
+docker compose up -d --build     # or: docker-compose up
+docker compose ps                # all services running, db and app healthy
+./scripts/smoke.sh               # end-to-end check: health, route, chat, clear, reply, metrics
 ```
 
-- API and OpenAPI UI: <http://127.0.0.1:8080> and <http://127.0.0.1:8080/docs>.
-- Prometheus: <http://127.0.0.1:9090>. Check **Status → Targets** after one or two scrapes.
-- Grafana: <http://127.0.0.1:3000>. Open **Dashboards → Arbiter Lite**; the default local login is `admin` / `admin`.
-- `docker compose down` stops the stack and keeps PostgreSQL history. Database and dashboard setup is automatic.
+| Service | URL | Notes |
+| --- | --- | --- |
+| App (API) | <http://127.0.0.1:8080> | `/health`, `/docs`, `/metrics` |
+| Prometheus | <http://127.0.0.1:9090> | **Status → Targets** must show `arbiter-lite` as UP |
+| Grafana | <http://127.0.0.1:3000> | **Dashboards → Arbiter Lite**; local demo login `admin` / `admin` (from `GRAFANA_ADMIN_PASSWORD` default in `docker-compose.yml`) |
 
-The defaults are **only** for a loopback-only demo. PostgreSQL is not exposed on the host. Configure `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` and `GRAFANA_ADMIN_PASSWORD` in the Compose environment if needed. PostgreSQL initializes these values on the first run with a fresh volume; use URL-safe PostgreSQL credentials with the provided DSN template. Never commit actual credentials. `APP_IMAGE`, `APP_VERSION`, `ROUTER_BACKEND`, `LAYA_URL`, `LAYA_TIMEOUT` and `LOG_LEVEL` are optional overrides. Each published Compose port is bound to loopback; the API does not authenticate callers.
+PostgreSQL is not published on the host. All published ports are bound to loopback (`127.0.0.1`). The API does not authenticate callers. `docker compose down` stops the stack and keeps the PostgreSQL volume (`postgres-data`); add `-v` to delete it.
 
-## Start without Docker
+## Local development
 
-Use Python 3.12 (the CI and image version), then:
+Python 3.12 is used by CI and the image.
 
 ```sh
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+.venv/bin/pytest -q
 .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080
 ```
 
-The default database is `sqlite:///./arbiter-lite.db`; override `DATABASE_URL` to use another database. For an optional real Laya on a VPS that you can access, keep this tunnel open in another terminal:
+The default database is `sqlite:///./arbiter-lite.db`; tests use SQLite. To try the optional real Laya on a VPS you can access, keep a tunnel open and start the API with the Laya backend:
 
 ```sh
 ssh -N -L 8010:127.0.0.1:8010 <vps>
-# Check the tunnel and start the API locally:
 curl -fsS http://127.0.0.1:8010/health
 ROUTER_BACKEND=laya LAYA_URL=http://127.0.0.1:8010 \
   .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8080
 ```
 
-For native Linux Docker, `host.docker.internal` resolves to the configured Docker host gateway, not to the host's loopback. To use Laya from Compose, arrange a forward bound to **only** that Docker gateway address (not all interfaces), for example `ssh -N -L 172.17.0.1:8010:127.0.0.1:8010 <vps>` if `172.17.0.1` is the actual gateway, then run `ROUTER_BACKEND=laya docker compose up`. If no usable Laya response arrives, routing falls back to rules; `/health` checks the database, not Laya.
+If no usable Laya response arrives, routing falls back to rules (`backend` = `rules-fallback`); `/health` checks the database, not Laya. For native Linux Docker, `host.docker.internal` resolves to the Docker host gateway, not to the host loopback: forward to the gateway address only (for example `ssh -N -L 172.17.0.1:8010:127.0.0.1:8010 <vps>`), then run `ROUTER_BACKEND=laya docker compose up`.
 
-## API examples
+## Configuration
 
-Set `B=http://127.0.0.1:8080`; replace chat and message IDs with those in your responses. Include `Content-Type: application/json` for JSON bodies.
+Application settings (`app/config.py`) are read from environment variables; Compose variables come from `docker-compose.yml`.
 
-| Method and path | Example | Result |
-| --- | --- | --- |
-| `GET /` | `curl -fsS "$B/"` | Service and version |
-| `GET /health` | `curl -fsS "$B/health"` | DB status; 503 if unavailable |
-| `POST /route` | `curl -fsS "$B/route" -H 'Content-Type: application/json' -d '{"request":"Explain Python"}'` | Mode, probabilities, domains and backend |
-| `POST /chats` | `curl -fsS "$B/chats" -H 'Content-Type: application/json' -d '{"title":"Demo"}'` | New chat |
-| `GET /chats/{chat_id}` | `curl -fsS "$B/chats/1"` | Chat metadata |
-| `POST /chats/{chat_id}/messages` | `curl -fsS "$B/chats/1/messages" -H 'Content-Type: application/json' -d '{"content":"Explain Python"}'` | User/assistant message pair |
-| `GET /chats/{chat_id}/messages` | `curl -fsS "$B/chats/1/messages?include_superseded=true"` | History, including superseded messages on request |
-| `POST /chats/{chat_id}/clear` | `curl -fsS -X POST "$B/chats/1/clear"` | Count of messages marked superseded |
-| `GET /messages/{message_id}` | `curl -fsS "$B/messages/1"` | A message, even if superseded |
-| `GET /metrics` | `curl -fsS "$B/metrics"` | Prometheus metrics |
+| Variable | Default | Used by | Description |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | `sqlite:///./arbiter-lite.db` (image: `sqlite:////data/arbiter-lite.db`; Compose: PostgreSQL DSN) | app | SQLAlchemy URL |
+| `ROUTER_BACKEND` | `rules` | app | `rules` or `laya` |
+| `LAYA_URL` | `http://host.docker.internal:8010` | app | Laya base URL |
+| `LAYA_TIMEOUT` | `2.0` | app | Laya request timeout, seconds (> 0) |
+| `APP_VERSION` | `0.1.0` | app, image build arg | Reported by `/` and `/health` |
+| `LOG_LEVEL` | `INFO` | app | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
+| `POSTGRES_USER` | `arbiter` | Compose | PostgreSQL user |
+| `POSTGRES_PASSWORD` | `arbiter` | Compose | PostgreSQL password |
+| `POSTGRES_DB` | `arbiter` | Compose | PostgreSQL database |
+| `GRAFANA_ADMIN_PASSWORD` | `admin` | Compose | Grafana admin password |
+| `APP_IMAGE` | `ghcr.io/hrusha782/arbiter-lite` | Compose | Image name for the `app` service |
 
-Posting `{"content":"/clear"}` is equivalent to POSTing to the clear endpoint. Posting `{"content":"/reply 1 continue"}` after a clear injects the selected same-chat message into the next response, even if superseded. IDs from other chats are rejected. The stub shows the routing decision, the count of active messages before the new pair and a snippet of the quoted message.
+> The defaults are **for a local loopback-only demo**. Set real values via environment variables, and keep real credentials in GitHub Secrets or your own environment, never in the repository. PostgreSQL applies its credentials on the first start with a fresh volume; use URL-safe values with the provided DSN template.
 
-## CI and image versions
+## CI/CD
+
+Workflow: [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+- **Triggers:** push to `main`, push of `v*` tags, pull requests to `main`.
+- **Job `lint-test`:** `ruff check --output-format=github .` (inline annotations in the PR), `ruff format --check .`, `pytest -q --junitxml=pytest-report.xml`; the JUnit file is uploaded as the `pytest-report` artifact.
+- **Job `docker`:** runs only on push (not on pull requests) after `lint-test` passes; logs in to GHCR with the built-in `GITHUB_TOKEN`, builds and pushes the image.
+- **Image tags:** `0.1.0` (from tag `v0.1.0`), `sha-<short-commit>`, and `latest` (default branch only).
 
 ```sh
-.venv/bin/ruff check .
-.venv/bin/ruff format --check .
-.venv/bin/pytest -q
-./scripts/smoke.sh
-```
-
-Ruff annotations are visible in Actions; pytest uploads a JUnit report. Pushes to `main` and `v*` tags run CI and publish after the checks pass; pull requests to `main` run checks but do not publish. A tag such as `v0.1.0` produces `0.1.0` and `sha-<short-commit>`. The main branch also updates `latest`. After the first publish, ensure the GHCR package is public. Replace `owner` below with the lowercase GitHub owner and update the placeholder in Compose and the Dockerfile when publishing the actual project.
-
-```sh
-docker pull ghcr.io/owner/arbiter-lite:0.1.0
-docker run --rm -p 127.0.0.1:8080:8000 ghcr.io/owner/arbiter-lite:0.1.0
-# Alternative: save the versioned image built by Compose and reload it elsewhere.
-docker save -o arbiter-lite-0.1.0.tar ghcr.io/owner/arbiter-lite:0.1.0
+docker pull ghcr.io/hrusha782/arbiter-lite:0.1.0
+docker run --rm -p 127.0.0.1:8080:8000 ghcr.io/hrusha782/arbiter-lite:0.1.0
+# Alternative: save and load the image locally
+docker save -o arbiter-lite-0.1.0.tar ghcr.io/hrusha782/arbiter-lite:0.1.0
 docker load -i arbiter-lite-0.1.0.tar
 ```
 
-Standalone `docker run` defaults to SQLite inside the disposable container. Stop Compose first if it already uses port 8080.
+The GHCR package must be **Public** for an anonymous `docker pull`. Standalone `docker run` uses SQLite inside the disposable container; stop Compose first if it occupies port 8080. To publish a new version: `git tag v0.1.1 && git push origin v0.1.1`.
 
-## Load and monitoring evidence
+## Monitoring
 
-Run against your own local stack from the repository root, with the rules router enabled:
+Prometheus scrapes `app:8000/metrics` every 5 seconds (`monitoring/prometheus/prometheus.yml`). Application metrics (`app/metrics.py`):
+
+| Metric | Type | Labels |
+| --- | --- | --- |
+| `http_requests_total` | counter | `method`, `path`, `status` |
+| `http_request_duration_seconds` | histogram | `method`, `path` |
+| `arbiter_routes_total` | counter | `mode`, `backend` |
+| `arbiter_router_fallbacks_total` | counter | `reason` (`network`, `http`, `malformed`, `abstain`) |
+| `arbiter_app_info` | info | `version`, `router_backend` |
+
+The Grafana dashboard **Arbiter Lite** is provisioned automatically (`monitoring/grafana/dashboards/arbiter-lite.json`) and has 6 panels: **Request rate**, **Latency p50 / p95**, **HTTP errors**, **Availability (Prometheus scrape)**, **Routes by mode**, **Laya fallbacks in the last 5m**. The availability panel measures scrape success (`up`), not DB health.
+
+## Load testing
+
+Tool: [k6](https://k6.io/) (on Arch/CachyOS: `yay -S k6`). Scenario: [`loadtest/k6-route.js`](loadtest/k6-route.js).
 
 ```sh
-BASE_URL=http://127.0.0.1:8080 k6 run loadtest/k6-route.js
+mkdir -p loadtest/report
+BASE_URL=http://127.0.0.1:8080 k6 run loadtest/k6-route.js | tee loadtest/report/k6-output.txt
+cp loadtest/results/summary.json loadtest/report/summary-$(date +%F).json
 ```
 
-The run ramps to 20 VUs, holds one minute, and ramps down (two minutes in total). Iterations mix health, route and chat-message requests with a one-second pause. Thresholds: error rate <1%, p95 latency <500 ms, checks >99%. Raw data is written to `loadtest/results/summary.json` (ignored); record measured results and evidence in [REPORT.md](REPORT.md). Compare the same time window in Grafana: RPS by path, p50/p95, 4xx/5xx, availability, route modes and Laya fallbacks. Grafana's latency measures the server, whereas k6 measures client-side HTTP time, so they need not match exactly. The availability panel measures Prometheus scrape success, not DB health.
+Profile: ramp to 20 VUs in 30 s, hold 60 s, ramp down 30 s (2 minutes total). Each iteration does one of: `/health` (every 5th), chat message `Explain Python` (every 5th, offset 1), or `POST /route` with `Deploy Docker` (remaining 60%), then sleeps 1 s. Thresholds: `http_req_failed` rate < 1%, `http_req_duration` p(95) < 500 ms, `checks` rate > 99%. k6 writes raw data to `loadtest/results/summary.json` (git-ignored); copy the results you want to keep into the tracked directory `loadtest/report/`. Compare the same time window in Grafana; client-side k6 latency and server-side Grafana latency need not match exactly. Results are recorded in [REPORT.md](REPORT.md).
 
-## Known limitations
+## Project structure
 
-- Local teaching service only; no auth, migrations, multi-worker metrics aggregation or LLM execution.
-- PostgreSQL must be reachable at startup to initialize tables. If the DB fails after startup, `/health` returns 503. If Laya is down, inspect the fallback counter and the response's `backend` field.
-- If a local port is occupied, stop the conflicting demo first or change the host port and set `BASE_URL` for the smoke/load scripts.
+```text
+.
+├── app/                    # FastAPI service: main, config, db, models, schemas, metrics, router_backends
+├── tests/                  # pytest suite (SQLite)
+├── monitoring/
+│   ├── prometheus/         # prometheus.yml
+│   └── grafana/            # provisioning (datasource, dashboards) + arbiter-lite.json
+├── loadtest/
+│   ├── k6-route.js         # load scenario
+│   ├── report/             # tracked load-test evidence
+│   └── results/            # raw k6 output (git-ignored)
+├── scripts/smoke.sh        # end-to-end smoke test
+├── docs/
+│   ├── DEFENSE.md          # defense preparation guide
+│   └── screenshots/        # evidence screenshots
+├── .github/workflows/ci.yml
+├── Dockerfile
+├── docker-compose.yml
+├── pyproject.toml          # Ruff and pytest settings
+├── requirements.txt / requirements-dev.txt
+└── REPORT.md               # stage-by-stage report
+```
+
+## Security notes
+
+- No credentials are stored in the repository. `.gitignore` and `.dockerignore` exclude `.env`, `.env.*` (except `.env.example`), local databases and k6 raw results.
+- Demo defaults in `docker-compose.yml` (`arbiter` / `admin`) are for a loopback-only local run. Override them via environment variables.
+- CI uses only the automatically issued `GITHUB_TOKEN` (permissions `contents: read`, plus `packages: write` in the `docker` job only). Any additional credentials belong in **Settings → Secrets and variables → Actions**.
+- The container runs as the unprivileged user `10001`. The API has no authentication and is not meant to be exposed publicly.
+
+## Admission criteria and evidence
+
+Details and links are in [REPORT.md](REPORT.md); the defense script is in [docs/DEFENSE.md](docs/DEFENSE.md).
+
+| # | Criterion | Where | Status |
+| --- | --- | --- | --- |
+| 1 | Public Git repository | <https://github.com/Hrusha782/arbiter-lite> | done |
+| 2 | No secrets in repo/history | [.gitignore](.gitignore), [.dockerignore](.dockerignore), `GITHUB_TOKEN` in [ci.yml](.github/workflows/ci.yml) | done (Secrets screenshot pending) |
+| 3 | README with reproducible startup | this file, [Quick start](#quick-start-docker-compose) | done |
+| 4 | ≥ 2 HTTP endpoints incl. `/health` | [Endpoints](#endpoints), [smoke.sh](scripts/smoke.sh) | done |
+| 5 | CI on push/PR to main | [ci.yml](.github/workflows/ci.yml), [PR #1](https://github.com/Hrusha782/arbiter-lite/pull/1) (red → green run) | done |
+| 6 | Static analyzer in CI | Ruff step in [ci.yml](.github/workflows/ci.yml), [pyproject.toml](pyproject.toml) | done |
+| 7 | Startup with `docker-compose up` | [docker-compose.yml](docker-compose.yml) | pending verification on a Docker host |
+| 8 | Versioned image in a registry | GHCR `ghcr.io/hrusha782/arbiter-lite` (tag `v0.1.0`) | published by CI; public visibility to confirm |
+| 9 | Prometheus + Grafana | [monitoring/](monitoring/) | configured; screenshots pending |
+| 10 | Documented load test | [loadtest/k6-route.js](loadtest/k6-route.js), [loadtest/report/](loadtest/report/) | scenario ready; run pending |

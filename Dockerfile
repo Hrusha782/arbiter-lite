@@ -9,7 +9,7 @@ ENV DATABASE_URL=sqlite:////data/arbiter-lite.db
 COPY app/ ./app/
 
 ARG APP_VERSION=0.1.0
-ARG IMAGE_SOURCE=https://github.com/OWNER/arbiter-lite
+ARG IMAGE_SOURCE=https://github.com/Hrusha782/arbiter-lite
 ENV APP_VERSION=${APP_VERSION}
 LABEL org.opencontainers.image.source=${IMAGE_SOURCE}
 USER 10001
