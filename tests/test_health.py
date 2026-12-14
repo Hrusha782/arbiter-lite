@@ -1,3 +1,4 @@
+import os
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
@@ -19,3 +20,5 @@ def test_database_outage(client: TestClient, monkeypatch: pytest.MonkeyPatch) ->
     response = client.get("/health")
     assert response.status_code == 503
     assert response.json() == {"status": "error"}
+def test_demo_fail() -> None:
+    assert 1 == 2
