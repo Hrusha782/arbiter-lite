@@ -1,0 +1,51 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-arbiter}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-arbiter}
+      POSTGRES_DB: ${POSTGRES_DB:-arbiter}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, "${POSTGRES_USER:-arbiter}", -d, "${POSTGRES_DB:-arbiter}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  app:
+    image: ${APP_IMAGE:-ghcr.io/owner/arbiter-lite}:${APP_VERSION:-0.1.0}
+    pull_policy: build
+    build:
+      context: .
+      args:
+        APP_VERSION: ${APP_VERSION:-0.1.0}
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-arbiter}:${POSTGRES_PASSWORD:-arbiter}@db:5432/${POSTGRES_DB:-arbiter}
+      ROUTER_BACKEND: ${ROUTER_BACKEND:-rules}
+      LAYA_URL: ${LAYA_URL:-http://host.docker.internal:8010}
+      LAYA_TIMEOUT: ${LAYA_TIMEOUT:-2.0}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - 127.0.0.1:8080:8000
+    depends_on:
+      db:
+        condition: service_healthy
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    ports:
+      - 127.0.0.1:9090:9090
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+  grafana:
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+    ports:
+      - 127.0.0.1:3000:3000
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+volumes:
+  postgres-data:
