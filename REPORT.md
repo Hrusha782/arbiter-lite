@@ -2,147 +2,122 @@
 
 - Repository: <https://github.com/Hrusha782/arbiter-lite> (public, default branch `main`)
 - Author: Hrusha782
-- Report state: 2026-12-14. Facts below were verified against GitHub (repository, PRs, Actions runs, tags). Items marked `⏳ TODO` have not been executed yet and must not be presented as done.
+- Report state: 2026-12-15. The measurements below are from the saved smoke and load-test artifacts, container access logs, and checks against GitHub and GHCR. See [Screenshot evidence status](#screenshot-evidence-status) for evidence that could not be published.
 
 ## Summary of admission criteria
 
-| # | Criterion | Status | Evidence |
-| --- | --- | --- | --- |
-| 1 | Public source repository | ✅ done | <https://github.com/Hrusha782/arbiter-lite> (visibility `PUBLIC`) |
-| 2 | No secrets in tree or history | ✅ done (screenshot ⏳) | [.gitignore](.gitignore), [.dockerignore](.dockerignore), `GITHUB_TOKEN` only in [ci.yml](.github/workflows/ci.yml); pattern scan clean |
-| 3 | Reproducible startup instructions | ✅ done (clean-host check ⏳) | [README.md](README.md#quick-start-docker-compose) |
-| 4 | ≥ 2 HTTP endpoints incl. `/health` | ✅ done (live output ⏳) | [Endpoints](README.md#endpoints), [smoke.sh](scripts/smoke.sh), 17 tests |
-| 5 | CI on push/PR to main with run history | ✅ done (screenshots ⏳) | [ci.yml](.github/workflows/ci.yml), [PR #1](https://github.com/Hrusha782/arbiter-lite/pull/1) |
-| 6 | Static analyzer in CI | ✅ done | Ruff step, failed run with annotations: [run 49325433569](https://github.com/Hrusha782/arbiter-lite/actions/runs/49325433569) |
-| 7 | Single-command startup (`docker-compose up`) | ⏳ pending | [docker-compose.yml](docker-compose.yml); not yet run (Docker not installed on the dev machine) |
-| 8 | Versioned image in a registry | 🟡 published by CI, visibility unverified | tag `v0.1.0`; CI `docker` job succeeded ([run 49323898841](https://github.com/Hrusha782/arbiter-lite/actions/runs/49323898841)) |
-| 9 | Prometheus + Grafana | ⏳ pending | configs in [monitoring/](monitoring/); screenshots and live demo not done |
-| 10 | Documented load test | ⏳ pending | [k6 scenario](loadtest/k6-route.js) ready; run not executed |
+| # | Criterion | Evidence |
+| --- | --- | --- |
+| 1 | Public source repository | [Repository](https://github.com/Hrusha782/arbiter-lite), verified `PUBLIC` |
+| 2 | No secrets in tree or history | [.gitignore](.gitignore), [.dockerignore](.dockerignore), built-in `GITHUB_TOKEN` in [CI](.github/workflows/ci.yml); targeted history scan and Actions secrets check |
+| 3 | Reproducible startup instructions | [Quick start](README.md#quick-start-docker-compose); tested on the project Docker host, not a second clean host |
+| 4 | At least two HTTP endpoints, including `/health` | [Endpoints](README.md#endpoints), [smoke output](docs/screenshots/smoke-output.txt), 17 tests |
+| 5 | CI on push/PR to `main` with run history | [Actions](https://github.com/Hrusha782/arbiter-lite/actions), [PR #1](https://github.com/Hrusha782/arbiter-lite/pull/1) |
+| 6 | Static analyzer in CI | [Ruff failure and annotations](https://github.com/Hrusha782/arbiter-lite/actions/runs/49325433569) |
+| 7 | Single-command Docker Compose startup | [Compose definition](docker-compose.yml), [smoke output](docs/screenshots/smoke-output.txt) from the started stack |
+| 8 | Versioned image in a registry | [Public GHCR package](https://github.com/Hrusha782/arbiter-lite/pkgs/container/arbiter-lite), tag `0.1.0` verified anonymously |
+| 9 | Prometheus + Grafana | [Provisioned monitoring](monitoring/); screenshot verification is outstanding |
+| 10 | Documented load test and correlation | [k6 summary](loadtest/report/summary-2026-12-15.json), access-log comparison in [Stage 7](#stage-7-load-test-and-correlation-criterion-10); historical dashboard values unconfirmed |
 
 ## Stage 1. Repository and secrets hygiene (criteria 1, 2)
 
 - Public repository: <https://github.com/Hrusha782/arbiter-lite>.
-- Commit history (`main`):
-
-| Commit | Description |
-| --- | --- |
-| `a17cf06` | feat: arbiter-lite service, CI, monitoring (tag `v0.1.0`) |
-| `d49f831` | test: deliberately break CI (demo) — on branch `demo/failing-ci` |
-| `6c2fe6c` | Revert "test: deliberately break CI (demo)" |
-| `935418a` | Merge pull request #1 from Hrusha782/demo/failing-ci |
-
-- Secrets: `.gitignore` excludes `.env`, `.env.*` (except `.env.example`), `*.db`, `*.sqlite*`, k6 raw results; `.dockerignore` excludes the same plus `.git`, tests and screenshots. CI authenticates to GHCR with the automatic `GITHUB_TOKEN` (`${{ secrets.GITHUB_TOKEN }}`), no personal tokens or passwords are stored. Demo defaults in `docker-compose.yml` are documented as local-only.
-- Verification command: `git grep -nIE 'gh[p]_|github_[p]at_|AKIA[0-9A-Z]{16}|BEGIN [A-Z ]*PRIVATE KEY'` returns no matches.
-
-> ⏳ TODO (owner: Hrusha): take a screenshot of **Settings → Secrets and variables → Actions** (secret names only, no values) and save it as `docs/screenshots/github-secrets.png`. If no secrets are configured, the screenshot should show that the workflow relies on the built-in `GITHUB_TOKEN`.
+- Git history: initial release `a17cf06` (tag `v0.1.0`), deliberate lint failure `d49f831` on `demo/failing-ci`, revert `6c2fe6c`, and merge of PR #1 `935418a`.
+- `.gitignore` and `.dockerignore` exclude local environment files, databases and raw k6 results. Compose defaults are for a loopback-only demo, not production credentials.
+- `gh secret list --app actions` returned no repository-level Actions secrets. CI uses the automatically issued `GITHUB_TOKEN` for GHCR, not a custom secret.
+- A targeted Git history scan for GitHub token prefixes, AWS access-key IDs, and private-key headers found no matching commits. This is a pattern check, not proof that arbitrary secrets cannot exist.
 
 ## Stage 2. Application and endpoints (criterion 4)
 
-FastAPI + SQLAlchemy 2.0 service (`app/`). Endpoints: `GET /`, `GET /health`, `POST /route`, `POST /chats`, `GET /chats/{chat_id}`, `POST /chats/{chat_id}/messages`, `GET /chats/{chat_id}/messages`, `POST /chats/{chat_id}/clear`, `GET /messages/{message_id}`, `GET /metrics` (full table with `curl` examples in the [README](README.md#endpoints)). The `/clear` command marks messages as superseded; `/reply <id> <text>` quotes a message of the same chat. `RulesRouter` is the default; `LayaRouter` calls an HTTP Laya and falls back to rules (`backend = rules-fallback`) on network/HTTP errors, abstentions and malformed responses.
+FastAPI and SQLAlchemy 2.0 serve `/health`, `/route`, chat and message endpoints, and `/metrics`. See [the full endpoint table](README.md#endpoints). `/clear` marks messages as superseded; `/reply <id> <text>` quotes a message from the same chat. The default `RulesRouter` requires no network; the optional `LayaRouter` falls back to rules on network/HTTP errors, abstentions and malformed responses.
 
-Automated tests: `pytest -q` → 17 passed (health incl. DB outage, chats/clear, reply, routing rules, Laya success and fallbacks, metrics labels).
-
-> ⏳ TODO (owner: Hrusha): after the stack is up, run `./scripts/smoke.sh 2>&1 | tee docs/screenshots/smoke-output.txt` (expected last line: `Smoke OK: health, route, chat, clear, reply, metrics`) and save a screenshot of `curl -s 127.0.0.1:8080/health` as `docs/screenshots/health.png`.
+- `pytest -q`: 17 passed, including health, chat history and routing/fallback checks.
+- [Saved output](docs/screenshots/smoke-output.txt): `Smoke OK: health, route, chat, clear, reply, metrics`. The saved container logs also record HTTP `200` from `GET /health`.
 
 ## Stage 3. CI and static analysis (criteria 5, 6)
 
-Workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml): triggers on push to `main`, push of `v*` tags and pull requests to `main`. Job `lint-test` runs `ruff check --output-format=github .` (inline annotations), `ruff format --check .` and `pytest -q --junitxml=pytest-report.xml` (uploaded as artifact `pytest-report`). Ruff rule sets: `E, F, I, B, UP` ([pyproject.toml](pyproject.toml)). Job `docker` runs only on push after `lint-test`.
+[CI workflow](.github/workflows/ci.yml): pushes to `main`, `v*` tags, and pull requests to `main`. `lint-test` runs Ruff with GitHub annotations, checks formatting, and publishes the pytest JUnit report. Ruff rule sets: `E, F, I, B, UP` ([pyproject.toml](pyproject.toml)). The `docker` job runs only on push after `lint-test`.
 
-**Fail-and-fix demonstration — [PR #1 "Demo: failing CI"](https://github.com/Hrusha782/arbiter-lite/pull/1) (merged):**
-
-| Step | Result | Link |
+| Step in [PR #1: Demo: failing CI](https://github.com/Hrusha782/arbiter-lite/pull/1) | Result | Run |
 | --- | --- | --- |
-| Deliberately broken commit `d49f831` → PR run, job `lint-test` **failed** at the *Ruff lint* step with annotations `tests/test_health.py:1:8: F401 'os' imported but unused` and `tests/test_health.py:1:1: I001 Import block is un-sorted or un-formatted`; the *Ruff format* and *Pytest* steps were skipped because Ruff failed first | ❌ failure | [run 49325433569](https://github.com/Hrusha782/arbiter-lite/actions/runs/49325433569) |
-| Revert commit `6c2fe6c` → PR run | ✅ success | [run 49325955267](https://github.com/Hrusha782/arbiter-lite/actions/runs/49325955267) |
-| Merge of PR #1 → push run on `main` (`lint-test` and `docker` both green) | ✅ success | [run 49326057672](https://github.com/Hrusha782/arbiter-lite/actions/runs/49326057672) |
+| Deliberately broken commit `d49f831` | Ruff lint failed with `F401` (unused `os` import) and `I001` (unsorted imports) in `tests/test_health.py` | [49325433569](https://github.com/Hrusha782/arbiter-lite/actions/runs/49325433569) |
+| Revert `6c2fe6c` | PR check passed | [49325955267](https://github.com/Hrusha782/arbiter-lite/actions/runs/49325955267) |
+| Merge to `main` | `lint-test` and `docker` passed | [49326057672](https://github.com/Hrusha782/arbiter-lite/actions/runs/49326057672) |
 
-Other runs: first push to `main` ([run 49323792820](https://github.com/Hrusha782/arbiter-lite/actions/runs/49323792820), success) and tag `v0.1.0` ([run 49323898841](https://github.com/Hrusha782/arbiter-lite/actions/runs/49323898841), success). The full history is at <https://github.com/Hrusha782/arbiter-lite/actions>.
-
-> ⏳ TODO (owner: Hrusha): CI screenshots are not in the repository yet (`docs/screenshots/` is empty). Open the runs above and save:
-> - `docs/screenshots/ci-red-run.png` — failed run 49325433569 with the Ruff annotations;
-> - `docs/screenshots/ci-green-run.png` — green run 49326057672;
-> - `docs/screenshots/actions-history.png` — the Actions list showing both red and green runs.
+See the [full Actions history](https://github.com/Hrusha782/arbiter-lite/actions) and [release-tag run](https://github.com/Hrusha782/arbiter-lite/actions/runs/49323898841).
 
 ## Stage 4. Container image and versioning (criterion 8)
 
-- [Dockerfile](Dockerfile): `python:3.12-slim`, non-root user `10001`, `HEALTHCHECK` on `/health`, OCI source label.
-- Versioning by CI (`docker/metadata-action`): `0.1.0` (tag `v0.1.0`), `sha-<short-commit>`, `latest` on the default branch.
-- Git tag `v0.1.0` exists on origin (commit `a17cf06`). The `docker` job succeeded on the tag run, on the first `main` push and on the merge of PR #1, so the image `ghcr.io/hrusha782/arbiter-lite` was pushed.
-- Not verified from the CLI: the exact tag list and the package visibility (the GitHub token available to the agent lacks the `read:packages` scope). Status: **unverified**.
-
-> ⏳ TODO (owner: Hrusha): open <https://github.com/Hrusha782/arbiter-lite/pkgs/container/arbiter-lite> → **Package settings → Change visibility → Public**. Then verify anonymously from a Docker host:
-> ```sh
-> docker pull ghcr.io/hrusha782/arbiter-lite:0.1.0
-> docker image ls ghcr.io/hrusha782/arbiter-lite
-> ```
-> Save screenshots as `docs/screenshots/ghcr-package.png` (package page with tags) and `docs/screenshots/docker-pull.png`.
+- [Dockerfile](Dockerfile): `python:3.12-slim`, non-root user `10001`, `/health` healthcheck, OCI source label.
+- CI publishes `0.1.0` from `v0.1.0`, `sha-<short-commit>`, and `latest` on the default branch.
+- `docker pull ghcr.io/hrusha782/arbiter-lite:0.1.0` succeeded on the Docker host. An anonymous GHCR manifest request returned HTTP `200`, with the same digest as the local pulled image: `sha256:c329c5bc4b6f7ed912de7fb527383e5eae3951adf22417ed6e37fb8d0c152185`.
 
 ## Stage 5. Startup with Docker Compose (criterion 7)
 
-[docker-compose.yml](docker-compose.yml) defines `db` (PostgreSQL 16 with a healthcheck), `app` (built from the Dockerfile, waits for a healthy `db`), `prometheus` (v3.5.0) and `grafana` (12.1.1). Startup: `docker compose up -d --build` (or `docker-compose up`). Ports are bound to `127.0.0.1`: app 8080, Prometheus 9090, Grafana 3000.
-
-> ⏳ TODO (owner: Hrusha): install Docker (see *Remaining work*), then from the repository root:
-> ```sh
-> docker compose up -d --build
-> docker compose ps
-> ./scripts/smoke.sh
-> ```
-> Save the `docker compose ps` output as `docs/screenshots/compose-ps.png` (all services running/healthy).
+[docker-compose.yml](docker-compose.yml) starts `db` (PostgreSQL 16), `app` (waits for healthy `db`), `prometheus` (v3.5.0), and `grafana` (12.1.1). On the project host, `docker compose up -d --build` brought up the four services and the [smoke test passed](docs/screenshots/smoke-output.txt). Published ports are bound to loopback: app 8080, Prometheus 9090, Grafana 3000. The services had already stopped when this report was reviewed; restart as described in the [quick start](README.md#quick-start-docker-compose) for the live demo.
 
 ## Stage 6. Monitoring (criterion 9)
 
-Design: Prometheus scrapes `app:8000/metrics` every 5 s ([prometheus.yml](monitoring/prometheus/prometheus.yml)); Grafana has a provisioned Prometheus data source and the dashboard [arbiter-lite.json](monitoring/grafana/dashboards/arbiter-lite.json). Metrics: `http_requests_total{method,path,status}`, `http_request_duration_seconds{method,path}`, `arbiter_routes_total{mode,backend}`, `arbiter_router_fallbacks_total{reason}`, `arbiter_app_info`. Dashboard panels: Request rate, Latency p50 / p95, HTTP errors, Availability (Prometheus scrape), Routes by mode, Laya fallbacks in the last 5m. The `path` label uses the route template, so cardinality stays low.
-
-> ⏳ TODO (owner: Hrusha): with the stack running, capture:
-> - `docs/screenshots/prometheus-targets.png` — <http://127.0.0.1:9090/targets>, job `arbiter-lite` is UP;
-> - `docs/screenshots/grafana-dashboard.png` — **Dashboards → Arbiter Lite** (login `admin` / `admin`) with data on all panels.
+[Prometheus](monitoring/prometheus/prometheus.yml) scrapes `http://app:8000/metrics` every 5 s under job `arbiter-lite`. The [provisioned Grafana dashboard](monitoring/grafana/dashboards/arbiter-lite.json) uses Prometheus for six panels: Request rate, Latency p50 / p95, HTTP errors, Availability (Prometheus scrape), Routes by mode, and Laya fallbacks in the last 5m. Requests are labeled by method, route template, and status; the template avoids per-chat metric labels. `up` measures scrape success, not database health. Live URLs: [Prometheus targets](http://127.0.0.1:9090/targets) and [Arbiter Lite dashboard](http://127.0.0.1:3000/d/arbiter-lite/arbiter-lite).
 
 ## Stage 7. Load test and correlation (criterion 10)
 
-Scenario [loadtest/k6-route.js](loadtest/k6-route.js): ramp 0→20 VUs in 30 s, hold 20 VUs for 60 s, ramp down in 30 s (2 min). Iteration mix: 60% `POST /route`, 20% `GET /health`, 20% chat message (the chat is created once per VU). Thresholds: `http_req_failed` rate < 1%, `http_req_duration` p(95) < 500 ms, `checks` rate > 99%.
+[Scenario](loadtest/k6-route.js): ramp 0→20 VUs for 30 s, hold for 60 s, ramp down for 30 s. The mix is approximately 60% `POST /route`, 20% `GET /health`, and 20% chat messages. Each VU creates a chat once if it reaches the chat branch.
 
-> ⏳ TODO (owner: Hrusha): run the test and keep the artifacts (commands from the repository root, stack running, `k6` installed):
-> ```sh
-> mkdir -p loadtest/report
-> BASE_URL=http://127.0.0.1:8080 k6 run loadtest/k6-route.js | tee loadtest/report/k6-output.txt
-> cp loadtest/results/summary.json loadtest/report/summary-$(date +%F).json
-> ```
-> Immediately after the run save a Grafana screenshot of the same time window as `docs/screenshots/grafana-during-k6.png`, then fill in the table below.
+Run on 2026-12-15: [k6 console output](loadtest/report/k6-output.txt) and [JSON summary](loadtest/report/summary-2026-12-15.json).
 
-Results (fill in after the run):
+| Metric | Observed result | Threshold |
+| --- | --- | --- |
+| Elapsed time | 120.590 s | — |
+| Max VUs | 20 | — |
+| Completed iterations | 1,817 (0 interrupted) | — |
+| HTTP requests | 1,837 (15.233 req/s) | — |
+| HTTP duration, avg / median | 4.055 / 2.226 ms | — |
+| HTTP duration, p90 / p95 | 11.565 / 12.766 ms | p95 < 500 ms: passed |
+| HTTP duration, p99 / max | 14.765 / 43.255 ms | — |
+| Failed requests | 0 / 1,837 (0%) | < 1%: passed |
+| Passed checks | 1,837 / 1,837 (100%) | > 99%: passed |
 
-| VUs (max) | Duration | Requests | RPS (avg) | p50 | p95 | p99 | Error rate | Thresholds |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO | TODO pass / fail |
+**Cross-check against application access logs.** In the approximate k6 window (04:52:50–04:54:50 MSK, inferred from the JSON file's modification time and recorded duration), the app logged 1,847 non-`/metrics` requests, or about **15.32 req/s**. The counts for `/route` (1,078), chat messages (368), and chat creation (20) match k6 checks exactly. The app logged 381 health requests vs. k6's 371, accounting for the difference of 10 non-k6 requests.
 
-Correlation with Grafana (⏳ TODO): compare k6 RPS and p95 against the *Request rate* and *Latency p50 / p95* panels for the same window, and explain differences (k6 measures client-side HTTP time, Grafana measures server-side handling; the availability panel is scrape success, not DB health).
+**Grafana/Prometheus comparison.** Grafana's Request rate panel uses 1-minute rolling rates per path, excluding `/metrics`, rather than one average for the whole run. Its p95 is estimated from server-side histogram buckets, whereas k6 reported a client-side HTTP p95 of **12.766 ms**. Prometheus was stopped at review time, so `query` and `query_range` could not return historical values. The access-log comparison confirms request volume, not exact Grafana rates or server-side p95.
 
 ## Error scenarios for the demo
 
-- 404: `curl -i 127.0.0.1:8080/chats/9999` → appears in *HTTP errors* (4xx).
-- Database outage: `docker compose stop db`, then `curl -i 127.0.0.1:8080/health` returns `503`; `docker compose start db` restores it.
+Container access logs on 2026-12-15 show the following responses outside the k6 window (times MSK):
 
-> ⏳ TODO (owner: Hrusha): save a screenshot of the *HTTP errors* panel after these steps as `docs/screenshots/grafana-errors.png`.
+| Time | Endpoint | Observed result |
+| --- | --- | --- |
+| 05:20:54–05:20:58 | `GET /chats/9999` | `404` five times |
+| 05:21:02 | `GET /health` | `503` during the DB outage |
+| 05:21:06 | `GET /chats/9999` | `500` during the DB outage |
+| 05:21:12 | `GET /health` | First recorded `200` after the outage |
+
+The HTTP errors panel groups these as `4xx` and `5xx`; the scrape-availability panel is not a DB health check. This outage was not repeated for the report review.
 
 ## Known issues / limitations
 
-- No real LLM: the assistant reply is a deterministic stub; this is a teaching service.
-- Laya is optional. With `ROUTER_BACKEND=laya` and an unreachable Laya the service falls back to rules (`rules-fallback`); the default `rules` backend needs nothing external.
-- Default demo credentials (`arbiter` / `admin`) in `docker-compose.yml` are for a loopback-only run; the API has no authentication.
-- No `.env.example` in the repository: the agent environment blocked creating it. It can be added manually (variables are listed in the [README configuration table](README.md#configuration)); `.gitignore` already allows `.env.example`.
-- The CI `docker` job runs only on push to `main` and on `v*` tags, not on pull requests.
-- PostgreSQL must be reachable at startup (tables are created on boot); no migrations or multi-worker metrics aggregation.
-- Package visibility and tag list in GHCR could not be verified from the CLI (missing `read:packages` scope).
+- No real LLM: the assistant response is a deterministic stub; this is a teaching service.
+- Laya is optional; the `rules` backend needs nothing external.
+- The API has no authentication; the default configuration is for a loopback-only run. See the [README configuration table](README.md#configuration) for overrides.
+- The CI `docker` job runs on `main` and `v*` pushes, not on PRs.
+- PostgreSQL must be reachable at app startup (tables are created on boot); no migrations or multi-worker metrics aggregation.
 
-## Remaining work
+## Screenshot evidence status
 
-- [ ] Take CI screenshots (red run, green run, Actions history) → `docs/screenshots/`.
-- [ ] Confirm tag `v0.1.0` on GitHub and make the GHCR package Public; `docker pull ghcr.io/hrusha782/arbiter-lite:0.1.0`.
-- [ ] Fix pacman mirrors, `sudo pacman -Syu`, install `docker docker-compose docker-buildx`, enable the service, add the user to the `docker` group, re-login.
-- [ ] Install k6 (`yay -S k6`).
-- [ ] `docker compose up -d --build` + `./scripts/smoke.sh`; screenshot `docker compose ps`.
-- [ ] Prometheus targets and Grafana dashboard screenshots.
-- [ ] Run k6, save `loadtest/report/k6-output.txt` and `loadtest/report/summary-<date>.json`, fill in the results table, Grafana screenshot of the same window.
-- [ ] Settings → Secrets screenshot.
-- [ ] Replace every `⏳ TODO` block in this file with real results and push to `main`.
-- [ ] Optional: add `.env.example` by hand.
+⏳ Pending visual verification: 14 source JPEGs were found alongside the assignment document. The remote file reader returned binary text for the JPEGs and for PNG previews instead of displaying them. None could be identified and checked for sensitive information, so none were published. Duplicates or unrelated images cannot be classified until visual review is possible. The text evidence above does not replace the required monitoring screenshots.
+
+| Missing canonical screenshot | What must be visible |
+| --- | --- |
+| `compose-ps.png` | Four running Compose services; app and DB healthy |
+| `health.png` | HTTP `200` with `status` and `db` both `ok` |
+| `prometheus-targets.png` | `arbiter-lite`, `http://app:8000/metrics`, `UP` |
+| `grafana-dashboard.png` | All six Arbiter Lite panels, with data |
+| `ci-red-run.png` | Run `49325433569`, Ruff `F401` and `I001` in `tests/test_health.py` |
+| `ci-green-run.png` | Run `49326057672`, `lint-test` and `docker` successful |
+| `actions-history.png` | Red `Demo: failing CI` and subsequent green runs |
+| `github-secrets.png` | Actions secrets list or empty state, without secret values |
+| `ghcr-package.png` | Public `arbiter-lite` package, tag `0.1.0` |
+| `docker-pull.png` | Pull of `0.1.0` with digest and status, and image listing |
+| `grafana-during-k6.png` | Request rate and Latency p50 / p95 over the k6 window |
+| `grafana-errors.png` | HTTP errors panel showing the `4xx` and `5xx` spikes |

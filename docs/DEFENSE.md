@@ -1,6 +1,6 @@
 # Defense preparation guide
 
-Audience: a teammate preparing to present **Arbiter Lite**. Repository: <https://github.com/Hrusha782/arbiter-lite>. Read [README.md](../README.md) first, then [REPORT.md](../REPORT.md); `⏳ TODO` blocks in the report show what is still being collected. File:line references below point to the current `main`.
+Audience: a teammate preparing to present **Arbiter Lite**. Repository: <https://github.com/Hrusha782/arbiter-lite>. Read [README.md](../README.md) first, then [REPORT.md](../REPORT.md). Check [screenshot evidence status](../REPORT.md#screenshot-evidence-status) before the demo. File:line references below point to `main`.
 
 ## 1. 30-second pitch
 
@@ -15,15 +15,15 @@ Client → FastAPI (`app/main.py`) → router (`RulesRouter` by default, `LayaRo
 | # | Criterion | Show | Where |
 | --- | --- | --- | --- |
 | 1 | Public repository | Open the repo while logged out (private window) | <https://github.com/Hrusha782/arbiter-lite> |
-| 2 | No secrets | `.gitignore` (`.env`, `.env.*` ignored) and `.dockerignore`; CI uses `GITHUB_TOKEN` only; run the scan command; Settings → Secrets screenshot | [.gitignore:8-10](../.gitignore), [.dockerignore:8-9](../.dockerignore), [ci.yml:49](../.github/workflows/ci.yml); `git grep -nIE 'gh[p]_\|github_[p]at_\|AKIA[0-9A-Z]{16}\|BEGIN [A-Z ]*PRIVATE KEY'` |
+| 2 | No secrets | CI uses only the built-in `GITHUB_TOKEN`; show that there are no custom repository Actions secrets with `gh secret list --app actions` | [.gitignore](../.gitignore), [.dockerignore](../.dockerignore), [CI workflow](../.github/workflows/ci.yml), [scan in report](../REPORT.md#stage-1-repository-and-secrets-hygiene-criteria-1-2) |
 | 3 | README with startup | Scroll to Quick start; every command is copy-pasteable | [README.md](../README.md#quick-start-docker-compose) |
-| 4 | ≥ 2 endpoints incl. `/health` | `curl` `/health`, `/route`, `/chats`; `/docs` | [main.py:98-105](../app/main.py) (`/health`), [main.py:107-109](../app/main.py) (`/route`), [main.py:183-185](../app/main.py) (`/metrics`), [smoke.sh](../scripts/smoke.sh) |
+| 4 | ≥ 2 endpoints incl. `/health` | `curl` `/health`, `/route`, `/chats`; `/docs` | [Endpoints](../README.md#endpoints), [saved smoke output](screenshots/smoke-output.txt) |
 | 5 | CI on push/PR | Triggers; Actions history with red and green runs; PR #1 | [ci.yml:2-7](../.github/workflows/ci.yml); [PR #1](https://github.com/Hrusha782/arbiter-lite/pull/1); [red run](https://github.com/Hrusha782/arbiter-lite/actions/runs/49325433569), [green run](https://github.com/Hrusha782/arbiter-lite/actions/runs/49325955267) |
 | 6 | Static analysis | Ruff step with `--output-format=github`; show the `F401` / `I001` annotations in the red run; rule sets in pyproject | [ci.yml:23-26](../.github/workflows/ci.yml), [pyproject.toml:1-6](../pyproject.toml) |
 | 7 | Single command | `docker compose up -d --build`, then `docker compose ps` | [docker-compose.yml:1-51](../docker-compose.yml) |
-| 8 | Versioned image | GHCR package page with tags `0.1.0`, `sha-…`, `latest`; `docker pull ghcr.io/hrusha782/arbiter-lite:0.1.0` | [ci.yml:36-67](../.github/workflows/ci.yml) (tag rules at lines 55-58), [Dockerfile:11-14](../Dockerfile) |
+| 8 | Versioned image | Public GHCR package; `docker pull ghcr.io/hrusha782/arbiter-lite:0.1.0` | [Package on GitHub](https://github.com/Hrusha782/arbiter-lite/pkgs/container/arbiter-lite), [version and verified digest in report](../REPORT.md#stage-4-container-image-and-versioning-criterion-8) |
 | 9 | Prometheus + Grafana | Prometheus **Status → Targets**, then Grafana dashboard **Arbiter Lite** | [prometheus.yml:1-10](../monitoring/prometheus/prometheus.yml), [metrics.py:24-46](../app/metrics.py), [arbiter-lite.json](../monitoring/grafana/dashboards/arbiter-lite.json) |
-| 10 | Load test | `loadtest/report/` files, results table in REPORT, Grafana screenshot of the same window | [k6-route.js:5-12](../loadtest/k6-route.js) (stages and thresholds), [REPORT.md](../REPORT.md#stage-7-load-test-and-correlation-criterion-10) |
+| 10 | Load test | Show the saved results, then compare Request rate and Latency p50 / p95 over a fresh demo run | [k6 output](../loadtest/report/k6-output.txt), [JSON summary](../loadtest/report/summary-2026-12-15.json), [comparison and limitations](../REPORT.md#stage-7-load-test-and-correlation-criterion-10) |
 
 ## 4. Ten-minute demo script
 
@@ -39,11 +39,11 @@ Prepare in advance: stack running (`docker compose up -d --build`), Grafana logg
 | 4:30 | 6. Compose + smoke | `docker compose ps`; `./scripts/smoke.sh` | "One command starts app, PostgreSQL, Prometheus, Grafana." |
 | 5:15 | 7. `/metrics` | `curl -s 127.0.0.1:8080/metrics \| grep http_requests_total` | "Counters by method, route template and status." |
 | 5:45 | 8. Prometheus targets | <http://127.0.0.1:9090/targets> | "Target `arbiter-lite` is UP, scrape every 5 s." |
-| 6:15 | 9. Grafana during k6 | Start `BASE_URL=http://127.0.0.1:8080 k6 run loadtest/k6-route.js` in a terminal and show the panels moving | "20 VUs, thresholds p95 < 500 ms and errors < 1%." |
-| 8:15 | 10. Errors and outage | `curl -i 127.0.0.1:8080/chats/9999` (404); `docker compose stop db`, `curl -i 127.0.0.1:8080/health` (503); `docker compose start db` | "Errors and availability are visible on the dashboard." |
-| 9:30 | Wrap-up | Open [REPORT.md](../REPORT.md) results table | "Measured results and the Grafana correlation are in the report." |
+| 6:15 | 9. Grafana during k6 | Start `BASE_URL=http://127.0.0.1:8080 k6 run loadtest/k6-route.js` and show how the Request rate and Latency panels change | "In the saved run: 20 peak VUs, 1,837 requests, 15.233 req/s average, 12.766 ms p95, and zero failed requests." |
+| 8:15 | 10. Errors and outage | Show the [recorded error sequence](../REPORT.md#error-scenarios-for-the-demo): five `404`s; during the outage, `/health` returned `503` and `/chats/9999` returned `500`; health recovered to `200` | "Grafana groups the errors as 4xx and 5xx. Prometheus scrape availability is not database health." |
+| 9:30 | Wrap-up | Open the [results table](../REPORT.md#stage-7-load-test-and-correlation-criterion-10) | "The access logs corroborate k6 request volume. The report distinguishes that check from the historical Grafana values we could not recover." |
 
-Tip: the k6 run takes 2 minutes; start it at minute 6 and talk through steps 6-8 results while it runs, or run it earlier and show the screenshot as a fallback. Do the `db` stop/start last and wait a few seconds before the final `/health`.
+Tip: start the two-minute run at minute 6, or run it earlier on the same demo stack. Use the saved k6 results as a fallback. If demonstrating an outage live, do it only on the local demo stack after the load test, restart the DB, and wait for `/health` to return `200`.
 
 ## 5. Likely examiner questions
 
@@ -69,7 +69,7 @@ Tip: the k6 run takes 2 minutes; start it at minute 6 and talk through steps 6-8
 - [ ] `docker compose up -d --build` finished; `docker compose ps` shows everything running/healthy; `./scripts/smoke.sh` prints `Smoke OK`.
 - [ ] Prometheus target `arbiter-lite` is UP; the Grafana dashboard shows data.
 - [ ] `k6 version` works; `loadtest/report/` contains `k6-output.txt` and `summary-<date>.json`.
-- [ ] All `⏳ TODO` blocks in REPORT.md are replaced with results; screenshots are in `docs/screenshots/`.
+- [ ] Review the [screenshot evidence status](../REPORT.md#screenshot-evidence-status) and prepare the missing visuals.
 - [ ] Browser tabs ready: repo, Actions (red and green runs), PR #1, GHCR package, Prometheus targets, Grafana.
 - [ ] Backup: screenshots of every step in case the network or Docker fails.
 - [ ] The instructor has repository access (public link in the report).
