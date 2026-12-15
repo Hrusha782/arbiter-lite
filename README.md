@@ -132,7 +132,7 @@ docker save -o arbiter-lite-0.1.0.tar ghcr.io/hrusha782/arbiter-lite:0.1.0
 docker load -i arbiter-lite-0.1.0.tar
 ```
 
-The GHCR package must be **Public** for an anonymous `docker pull`. Standalone `docker run` uses SQLite inside the disposable container; stop Compose first if it occupies port 8080. To publish a new version: `git tag v0.1.1 && git push origin v0.1.1`.
+The [GHCR package](https://github.com/Hrusha782/arbiter-lite/pkgs/container/arbiter-lite) is **Public**; the `0.1.0` manifest is accessible anonymously. Standalone `docker run` uses SQLite inside the disposable container; stop Compose first if it occupies port 8080. To publish a new version: `git tag v0.1.1 && git push origin v0.1.1`.
 
 ## Monitoring
 
@@ -153,9 +153,8 @@ The Grafana dashboard **Arbiter Lite** is provisioned automatically (`monitoring
 Tool: [k6](https://k6.io/) (on Arch/CachyOS: `yay -S k6`). Scenario: [`loadtest/k6-route.js`](loadtest/k6-route.js).
 
 ```sh
-mkdir -p loadtest/report
-BASE_URL=http://127.0.0.1:8080 k6 run loadtest/k6-route.js | tee loadtest/report/k6-output.txt
-cp loadtest/results/summary.json loadtest/report/summary-$(date +%F).json
+mkdir -p loadtest/results
+BASE_URL=http://127.0.0.1:8080 k6 run loadtest/k6-route.js 2>&1 | tee loadtest/results/k6-output.txt
 ```
 
 Profile: ramp to 20 VUs in 30 s, hold 60 s, ramp down 30 s (2 minutes total). Each iteration does one of: `/health` (every 5th), chat message `Explain Python` (every 5th, offset 1), or `POST /route` with `Deploy Docker` (remaining 60%), then sleeps 1 s. Thresholds: `http_req_failed` rate < 1%, `http_req_duration` p(95) < 500 ms, `checks` rate > 99%. k6 writes raw data to `loadtest/results/summary.json` (git-ignored); copy the results you want to keep into the tracked directory `loadtest/report/`. Compare the same time window in Grafana; client-side k6 latency and server-side Grafana latency need not match exactly. Results are recorded in [REPORT.md](REPORT.md).
@@ -194,17 +193,9 @@ Profile: ramp to 20 VUs in 30 s, hold 60 s, ramp down 30 s (2 minutes total). Ea
 
 ## Admission criteria and evidence
 
-Details and links are in [REPORT.md](REPORT.md); the defense script is in [docs/DEFENSE.md](docs/DEFENSE.md).
+The [defense report](REPORT.md) maps all ten criteria to evidence. See [screenshot evidence status](REPORT.md#screenshot-evidence-status) before presenting; the [defense guide](docs/DEFENSE.md) covers the live demo.
 
-| # | Criterion | Where | Status |
-| --- | --- | --- | --- |
-| 1 | Public Git repository | <https://github.com/Hrusha782/arbiter-lite> | done |
-| 2 | No secrets in repo/history | [.gitignore](.gitignore), [.dockerignore](.dockerignore), `GITHUB_TOKEN` in [ci.yml](.github/workflows/ci.yml) | done (Secrets screenshot pending) |
-| 3 | README with reproducible startup | this file, [Quick start](#quick-start-docker-compose) | done |
-| 4 | ≥ 2 HTTP endpoints incl. `/health` | [Endpoints](#endpoints), [smoke.sh](scripts/smoke.sh) | done |
-| 5 | CI on push/PR to main | [ci.yml](.github/workflows/ci.yml), [PR #1](https://github.com/Hrusha782/arbiter-lite/pull/1) (red → green run) | done |
-| 6 | Static analyzer in CI | Ruff step in [ci.yml](.github/workflows/ci.yml), [pyproject.toml](pyproject.toml) | done |
-| 7 | Startup with `docker-compose up` | [docker-compose.yml](docker-compose.yml) | pending verification on a Docker host |
-| 8 | Versioned image in a registry | GHCR `ghcr.io/hrusha782/arbiter-lite` (tag `v0.1.0`) | published by CI; public visibility to confirm |
-| 9 | Prometheus + Grafana | [monitoring/](monitoring/) | configured; screenshots pending |
-| 10 | Documented load test | [loadtest/k6-route.js](loadtest/k6-route.js), [loadtest/report/](loadtest/report/) | scenario ready; run pending |
+- **Compose and endpoints:** [smoke output](docs/screenshots/smoke-output.txt) confirms the end-to-end checks.
+- **CI:** [PR #1](https://github.com/Hrusha782/arbiter-lite/pull/1) and the [Actions history](https://github.com/Hrusha782/arbiter-lite/actions) show the Ruff failure and subsequent successful runs.
+- **Container:** [public GHCR package](https://github.com/Hrusha782/arbiter-lite/pkgs/container/arbiter-lite), image tag `0.1.0`.
+- **Monitoring and load:** [dashboard configuration](monitoring/grafana/dashboards/arbiter-lite.json), [k6 output](loadtest/report/k6-output.txt), and [JSON summary](loadtest/report/summary-2026-12-15.json). The run sustained an average of **15.233 req/s** at **12.766 ms p95**, with no failed requests and all thresholds passing. The [report](REPORT.md#stage-7-load-test-and-correlation-criterion-10) compares it with application access logs and explains the limits of the Grafana/Prometheus evidence.
