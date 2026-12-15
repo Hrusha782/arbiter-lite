@@ -176,3 +176,21 @@ During the load window, `/route` peaks at about 12 req/s and server-side p95 rea
 The `4xx` rate spikes to about 0.03 req/s and p95 jumps to about 4.5 s. The app logs confirm `503` and `500`, but the panel does not show a distinct `5xx` spike.
 
 ![Grafana 4xx spike and latency jump during outage testing](docs/screenshots/grafana-errors.png)
+
+## Независимое тестирование в Windows
+
+Участник команды: P0Veli.
+
+Выполнено независимое развёртывание проекта в Windows с WSL 2, функциональное тестирование REST API, проверка Prometheus и Grafana, а также нагрузочное тестирование с использованием k6.
+
+Результаты нагрузочного тестирования:
+
+- 1835 HTTP-запросов;
+- 20 виртуальных пользователей;
+- 0% HTTP-ошибок;
+- 100% успешных проверок;
+- p95 — 14,71 мс.
+
+Подробный отчёт: [REPORT_WINDOWS.md](REPORT_WINDOWS.md).
+
+Доказательства выполнения работы: [скриншоты и результаты тестирования](docs/windows-testing/).
