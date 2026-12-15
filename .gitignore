@@ -8,5 +8,5 @@ __pycache__/
 .env
 .env.*
 !.env.example
-loadtest/results/*.json
+loadtest/results/
 pytest-report.xml
