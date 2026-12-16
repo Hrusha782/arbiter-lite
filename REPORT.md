@@ -1,7 +1,7 @@
 # Arbiter Lite — defense report
 
 - Repository: <https://github.com/Hrusha782/arbiter-lite> (public, default branch `main`)
-- Author: Hrusha782
+- Authors (2, GitHub collaborators): [Hrusha782](https://github.com/Hrusha782) (repository owner), [P0Veli](https://github.com/P0Veli) (collaborator)
 - Report state: 2026-12-15. The measurements below are from the saved smoke and load-test artifacts, container access logs, and checks against GitHub and GHCR. See [Screenshot evidence](#screenshot-evidence) for the corresponding captures.
 
 ## Summary of admission criteria

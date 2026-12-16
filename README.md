@@ -200,3 +200,10 @@ The [defense report](REPORT.md) maps all ten criteria to evidence and embeds the
 - **Container:** [public GHCR package with tag `0.1.0`](docs/screenshots/ghcr-package.png) and [successful Docker pull](docs/screenshots/docker-pull.png).
 - **Monitoring:** [Prometheus target UP](docs/screenshots/prometheus-targets.png), [six Grafana panels](docs/screenshots/grafana-dashboard.png), and [Grafana during the error scenario](docs/screenshots/grafana-errors.png).
 - **Load:** [k6 output](loadtest/report/k6-output.txt), [JSON summary](loadtest/report/summary-2026-12-15.json), and [Grafana during k6](docs/screenshots/grafana-during-k6.png). k6 averaged **15.233 req/s** at **12.766 ms p95**, with no failed requests and all thresholds passing. The [report](REPORT.md#stage-7-load-test-and-correlation-criterion-10) compares these results with application logs and server-side Grafana metrics.
+
+## Authors
+
+The project has 2 authors, both GitHub collaborators of this repository:
+
+- [Hrusha782](https://github.com/Hrusha782) — repository owner
+- [P0Veli](https://github.com/P0Veli) — collaborator
