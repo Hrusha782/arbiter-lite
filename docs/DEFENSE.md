@@ -1,6 +1,6 @@
 # Defense preparation guide
 
-Audience: a teammate preparing to present **Arbiter Lite**. Repository: <https://github.com/Hrusha782/arbiter-lite>. Read [README.md](../README.md) first, then [REPORT.md](../REPORT.md). Review the [verified screenshots](../REPORT.md#screenshot-evidence) before the demo. File:line references below point to `main`.
+Audience: the two project authors, GitHub collaborators [Hrusha782](https://github.com/Hrusha782) and [P0Veli](https://github.com/P0Veli), preparing to present **Arbiter Lite**. Repository: <https://github.com/Hrusha782/arbiter-lite>. Read [README.md](../README.md) first, then [REPORT.md](../REPORT.md). Review the [verified screenshots](../REPORT.md#screenshot-evidence) before the demo. File:line references below point to `main`.
 
 ## 1. 30-second pitch
 
